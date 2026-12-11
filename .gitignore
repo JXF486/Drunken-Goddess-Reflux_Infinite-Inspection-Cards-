@@ -1,0 +1,12 @@
+# 运行时产物
+CupState.txt
+CupDebug.log
+CupReader.log
+*.log
+__pycache__/
+ue4ss/UE4SS.log
+ue4ss/UE4SS_ObjectDump.txt
+*.pdb
+# 系统垃圾
+Thumbs.db
+desktop.ini
