@@ -9,15 +9,14 @@ import sys
 import time
 import tkinter as tk
 
-APP_W, APP_H = 500, 120
 REFRESH_MS = 250
 STALE_AFTER_S = 6  # 状态文件超过该秒数未更新则视为过期(灰显)
+MUTEX_NAME = "Local\\DrunkenGoddessCupReaderOverlay"
 
 
 def find_game_dir():
     """通过 Steam 注册表 + libraryfolders.vdf 自动定位游戏 Win64 目录。"""
     import winreg
-    steam = None
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as k:
             steam = winreg.QueryValueEx(k, "SteamPath")[0]
@@ -31,27 +30,53 @@ def find_game_dir():
     except OSError:
         pass
     for lib in libs:
-        p = os.path.join(lib, "steamapps", "common", "PUKEY_GODDESS_SHOT_TRICK",
-                         "PUKEY_GODDESS_SHOT_TRICK", "Binaries", "Win64")
-        if os.path.isdir(p):
-            return p
+        root = os.path.join(lib, "steamapps", "common", "PUKEY_GODDESS_SHOT_TRICK")
+        # 兼容平铺与同名嵌套两种布局
+        for sub in (("",), ("PUKEY_GODDESS_SHOT_TRICK",)):
+            p = os.path.join(root, *sub, "Binaries", "Win64")
+            if os.path.isdir(p):
+                return p
     return None
 
 
-GAME_DIR = find_game_dir()
+def acquire_single_instance():
+    """用命名互斥体保证只有一个悬浮窗；已存在则返回 None。"""
+    try:
+        import ctypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        handle = kernel32.CreateMutexW(None, False, MUTEX_NAME)
+        if not handle:
+            return None
+        if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+            return None
+        return handle  # 全程持有句柄，进程退出时自动释放
+    except Exception:
+        return True  # 互斥体不可用时不影响主功能
+
+
+if os.name != "nt":
+    sys.exit("此工具仅支持 Windows。")
+
+_OVERLAY_GUARD = acquire_single_instance()
+if _OVERLAY_GUARD is None:
+    sys.exit(0)  # 已有实例在运行，静默退出
+
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
-CANDIDATES = []
-for d in (APP_DIR, GAME_DIR):
-    if d:
-        p = os.path.join(d, "CupState.txt")
-        if os.path.isfile(p):
-            CANDIDATES.append(p)
-STATE = CANDIDATES[0] if CANDIDATES else os.path.join(APP_DIR, "CupState.txt")
+GAME_DIR = find_game_dir()
+# 状态文件可能位于悬浮窗同目录(安装后)，或游戏 Win64 目录(开发时)；
+# 每次刷新都重新查找，避免启动时文件尚未生成导致永远读不到。
+STATE_DIRS = [APP_DIR]
+if GAME_DIR and GAME_DIR != APP_DIR:
+    STATE_DIRS.append(GAME_DIR)
 PID_FILE = os.path.join(APP_DIR, "overlay.pid")
 
-# 写入 PID 供 toggle 脚本识别
-with open(PID_FILE, "w") as f:
-    f.write(str(os.getpid()))
+try:
+    with open(PID_FILE, "w", encoding="utf-8") as f:
+        f.write(str(os.getpid()))
+except OSError:
+    pass  # 目录不可写时仅影响开关脚本识别，不影响显示
 
 root = tk.Tk()
 root.overrideredirect(True)
@@ -121,20 +146,30 @@ for w in (title, row, status, frame):
     w.bind("<B1-Motion>", do_move)
 
 
-def tick():
-    val_color, stale = "#ffe14d", False
-    txt, mtime = "", 0
-    for cand in CANDIDATES or [STATE]:
+def read_latest_state():
+    """读取所有候选位置的 CupState.txt，返回 (内容, mtime) 中最新的一份。"""
+    best = None
+    for d in STATE_DIRS:
+        p = os.path.join(d, "CupState.txt")
         try:
-            txt = open(cand, "r", encoding="utf-8", errors="replace").read().strip()
-            mtime = os.path.getmtime(cand)
-            if txt:
-                break
+            with open(p, "r", encoding="utf-8", errors="replace") as f:
+                txt = f.read().strip()
+            mtime = os.path.getmtime(p)
         except OSError:
             continue
-    if txt and "," in txt and len(txt.split(",")) == 3:
+        if txt and (best is None or mtime > best[1]):
+            best = (txt, mtime)
+    return best
+
+
+def tick():
+    state = read_latest_state()
+    parts = []
+    if state:
+        parts = [p.strip() for p in state[0].split(",")]
+    if len(parts) == 3 and all(parts):
+        txt, mtime = state
         stale = (time.time() - mtime) > STALE_AFTER_S
-        parts = txt.split(",")
         colors = {v: ("#ffe14d" if v != "-3" else "#7ee87e") for v in set(parts)}
         for name, val in zip(("左", "中", "右"), parts):
             c = colors.get(val, "#ffd6e8")
@@ -150,10 +185,11 @@ def tick():
 
 
 tick()
-root.mainloop()
-
-# 正常退出(Esc/×)时清理 PID 文件
 try:
-    os.remove(PID_FILE)
-except OSError:
-    pass
+    root.mainloop()
+finally:
+    # 正常退出(Esc/×)或异常退出都清理 PID 文件
+    try:
+        os.remove(PID_FILE)
+    except OSError:
+        pass

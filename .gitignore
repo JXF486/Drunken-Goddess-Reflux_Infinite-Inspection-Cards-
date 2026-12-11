@@ -2,6 +2,9 @@
 CupState.txt
 CupDebug.log
 CupReader.log
+CupHook.log
+overlay.pid
+pythonw_path.txt
 *.log
 __pycache__/
 ue4ss/UE4SS.log
