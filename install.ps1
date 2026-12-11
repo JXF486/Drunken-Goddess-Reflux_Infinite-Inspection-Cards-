@@ -147,8 +147,8 @@ if (-not $py) {
     Write-Warning "也可在终端执行: winget install --id Python.Python.3.12 -e"
 } else {
     Write-Host "      Python: $py" -ForegroundColor Green
-    # 用系统 ANSI 编码写入，便于 bat 的 set /p 正确读取含中文的用户路径
-    Set-Content $pyPathFile $py -Encoding Default
+    # 用控制台 OEM 编码写入，便于 bat 的 set /p 正确读取含中文的用户路径
+    Set-Content $pyPathFile $py -Encoding OEM
 }
 
 Write-Host ""
