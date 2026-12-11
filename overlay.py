@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 """酒杯读数悬浮窗 — 读取 UE4SS CupReader mod 写入的 CupState.txt，实时显示 左/中/右 数字。
 
-随开随关：双击 start_overlay.bat 打开；Esc 或右上角 × 关闭。
+随开随关：Esc / 点右上角 × 关闭；再次运行 start_overlay.bat 或桌面快捷方式重开。
 """
 import os
 import re
 import sys
+import time
 import tkinter as tk
 
 APP_W, APP_H = 500, 120
@@ -38,12 +39,19 @@ def find_game_dir():
 
 
 GAME_DIR = find_game_dir()
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
 CANDIDATES = []
-if os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), "CupState.txt")):
-    CANDIDATES.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "CupState.txt"))
-if GAME_DIR:
-    CANDIDATES.append(os.path.join(GAME_DIR, "CupState.txt"))
-STATE = CANDIDATES[0] if CANDIDATES else "CupState.txt"
+for d in (APP_DIR, GAME_DIR):
+    if d:
+        p = os.path.join(d, "CupState.txt")
+        if os.path.isfile(p):
+            CANDIDATES.append(p)
+STATE = CANDIDATES[0] if CANDIDATES else os.path.join(APP_DIR, "CupState.txt")
+PID_FILE = os.path.join(APP_DIR, "overlay.pid")
+
+# 写入 PID 供 toggle 脚本识别
+with open(PID_FILE, "w") as f:
+    f.write(str(os.getpid()))
 
 root = tk.Tk()
 root.overrideredirect(True)
@@ -56,14 +64,29 @@ W, H = 520, 128
 sw = root.winfo_screenwidth()
 root.geometry(f"{W}x{H}+{sw // 2 - W // 2}+36")
 
+
+def close(e=None):
+    try:
+        os.remove(PID_FILE)
+    except OSError:
+        pass
+    root.destroy()
+
+
 frame = tk.Frame(root, bg=bg, highlightbackground=fg_accent, highlightthickness=2)
 frame.pack(fill="both", expand=True)
 
 top = tk.Frame(frame, bg=bg)
 top.pack(fill="x")
-tk.Label(top, text="🍷 酒杯度数（左 · 中 · 右）", fg=fg_accent, bg=bg,
-         font=("Microsoft YaHei", 12, "bold")).pack(side="left", padx=(10, 0), pady=(3, 0))
-tk.Label(top, text="×", fg=fg_dim, bg=bg, font=("Consolas", 12, "bold"), cursor="hand2").pack(side="right", padx=8)
+title = tk.Label(top, text="🍷 酒杯度数（左 · 中 · 右）", fg=fg_accent, bg=bg,
+                 font=("Microsoft YaHei", 12, "bold"))
+title.pack(side="left", padx=(10, 0), pady=(3, 0))
+xbtn = tk.Label(top, text="✕", fg="#c9b8c0", bg=bg, font=("Consolas", 14, "bold"),
+                cursor="hand2", padx=6)
+xbtn.pack(side="right", padx=4, pady=(2, 0))
+xbtn.bind("<Button-1>", close)
+xbtn.bind("<Enter>", lambda e: xbtn.config(fg="#ff5b5b"))
+xbtn.bind("<Leave>", lambda e: xbtn.config(fg="#c9b8c0"))
 
 row = tk.Frame(frame, bg=bg)
 row.pack(expand=True)
@@ -80,15 +103,10 @@ status = tk.Label(frame, text="等待数据… 进入酒杯环节后自动显示
                   font=("Microsoft YaHei", 9))
 status.pack(pady=(0, 4))
 
-
-def close(e=None):
-    root.destroy()
-
-
-top.bind("<Button-1>", close)
 root.bind("<Escape>", close)
 
 
+# 拖动: 绑定在标题/数值/状态上(× 除外)
 def start_move(e):
     root.x = e.x
     root.y = e.y
@@ -98,9 +116,7 @@ def do_move(e):
     root.geometry(f"+{e.x_root - root.x}+{e.y_root - root.y}")
 
 
-frame.bind("<Button-1>", start_move)
-frame.bind("<B1-Motion>", do_move)
-for w in (top,):
+for w in (title, row, status, frame):
     w.bind("<Button-1>", start_move)
     w.bind("<B1-Motion>", do_move)
 
@@ -116,7 +132,6 @@ def tick():
                 break
         except OSError:
             continue
-    import time
     if txt and "," in txt and len(txt.split(",")) == 3:
         stale = (time.time() - mtime) > STALE_AFTER_S
         parts = txt.split(",")
@@ -135,6 +150,10 @@ def tick():
 
 
 tick()
-if "--hidden-test" in sys.argv:
-    pass
 root.mainloop()
+
+# 正常退出(Esc/×)时清理 PID 文件
+try:
+    os.remove(PID_FILE)
+except OSError:
+    pass

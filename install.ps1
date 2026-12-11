@@ -75,6 +75,21 @@ Copy-Item (Join-Path $RepoRoot "CupReaderMod\Scripts\main.lua") (Join-Path $modD
 Set-Content (Join-Path $modDst "enabled.txt") "1" -Encoding ASCII
 Copy-Item (Join-Path $RepoRoot "overlay.py") $GameBin -Force
 Copy-Item (Join-Path $RepoRoot "start_overlay.bat") $GameBin -Force
+Copy-Item (Join-Path $RepoRoot "toggle_overlay.bat") $GameBin -Force
+# 创建桌面快捷方式(点击开/关切换悬浮窗)
+try {
+    $ws = New-Object -ComObject WScript.Shell
+    $desktop = [Environment]::GetFolderPath("Desktop")
+    $lnk = $ws.CreateShortcut((Join-Path $desktop "酒杯读数悬浮窗.lnk"))
+    $lnk.TargetPath = (Join-Path $GameBin "toggle_overlay.bat")
+    $lnk.WorkingDirectory = $GameBin
+    $lnk.IconLocation = (Join-Path $GameBin "PUKEY_GODDESS_SHOT_TRICK.exe")
+    $lnk.Description = "酒杯度数透视 - 点击在 开/关 之间切换"
+    $lnk.Save()
+    Write-Host "      桌面快捷方式已创建: 酒杯读数悬浮窗.lnk" -ForegroundColor Green
+} catch {
+    Write-Warning "桌面快捷方式创建失败(不影响使用): $($_.Exception.Message)"
+}
 Remove-Item (Join-Path $GameBin "CupState.txt") -ErrorAction SilentlyContinue
 Remove-Item (Join-Path $GameBin "CupDebug.log") -ErrorAction SilentlyContinue
 Remove-Item (Join-Path $GameBin "CupReader.log") -ErrorAction SilentlyContinue
@@ -96,6 +111,13 @@ if (-not $py) {
     Write-Warning "请安装 Python 3 并勾选 Add to PATH 后重新运行 install.ps1。"
 } else {
     Write-Host "      Python: $py" -ForegroundColor Green
+    if ($py -eq "pythonw") {
+        Set-Content (Join-Path $GameBin "pythonw_path.txt") "pythonw" -Encoding ASCII
+    } elseif ((Get-Command $py -ErrorAction SilentlyContinue).Source) {
+        Set-Content (Join-Path $GameBin "pythonw_path.txt") ((Get-Command $py).Source -replace 'python.exe', 'pythonw.exe') -Encoding ASCII
+    } else {
+        Set-Content (Join-Path $GameBin "pythonw_path.txt") $py -Encoding ASCII
+    }
 }
 
 Write-Host ""
